@@ -18,27 +18,32 @@ print(f"Work dir: {work_dir}")
 def detect_project(path):
     has_xpr = any(f.endswith(".xpr") for f in os.listdir(path))
     has_gprj = any(f.endswith(".gprj") for f in os.listdir(path))
-    return has_xpr, has_gprj
+    has_qpf = any(f.lower().endswith(".qpf") for f in os.listdir(path))
+    return has_xpr, has_gprj, has_qpf
 
-has_xpr, has_gprj = detect_project(work_dir)
+has_xpr, has_gprj, has_qpf = detect_project(work_dir)
+proj_count = sum([has_xpr, has_gprj, has_qpf])
 
-# 仅识别到一种工程文件才工作；都没有 / 多个（含 .gprj 与 .xpr 混用）均不工作
-if has_xpr and has_gprj:
-    print("Error: Multiple project files detected (.gprj and .xpr). Aborting.")
+# 仅识别到一种工程文件才工作；都没有 / 多个（.xpr / .gprj / .qpf 混用）均不工作
+if proj_count > 1:
+    print("Error: Multiple project files detected (.xpr / .gprj / .qpf). Aborting.")
     input("Press Enter to exit...")
     sys.exit(1)
 
-if not has_xpr and not has_gprj:
-    print("Error: No project file detected (.gprj / .xpr not found). Aborting.")
+if proj_count == 0:
+    print("Error: No project file detected (.xpr / .gprj / .qpf not found). Aborting.")
     input("Press Enter to exit...")
     sys.exit(1)
 
 if has_xpr:
     print("Detected: Vivado project (.xpr)\n")
     proj_type = "vivado"
-else:
+elif has_gprj:
     print("Detected: Gowin project (.gprj)\n")
     proj_type = "gowin"
+else:
+    print("Detected: Quartus project (.qpf)\n")
+    proj_type = "quartus"
 
 print("Start cleaning...\n")
 
@@ -60,6 +65,16 @@ def force_remove(path):
         return True
     except:
         return False
+
+# ===== 通用：删除目录（先清除内部文件只读属性，避免 WinError 5）=====
+def force_rmtree(path):
+    for root, _, files in os.walk(path, topdown=False):
+        for f in files:
+            try:
+                os.chmod(os.path.join(root, f), stat.S_IWRITE)
+            except:
+                pass
+    shutil.rmtree(path, ignore_errors=True)
 
 # ===== Vivado 清理 =====
 def clean_vivado():
@@ -234,11 +249,61 @@ def clean_gowin():
     else:
         print(f"[DIR ] Not found: {impl_path}")
 
+# ===== Quartus 清理 =====
+def clean_quartus():
+    # 1. 删除根目录独立文件（保留 .qpf / .qsf / .sof / .jic）
+    keep_exts = {".qpf", ".qsf", ".sof", ".jic"}
+
+    for f in os.listdir(work_dir):
+        fp = os.path.join(work_dir, f)
+        if not os.path.isfile(fp):
+            continue
+        if os.path.splitext(f)[1].lower() in keep_exts:
+            continue
+        if force_remove(fp):
+            print(f"[FILE] Removing: {fp}")
+
+    # 2. 删除 db / incremental_db / .qsys_edit
+    for d in ["db", "incremental_db", ".qsys_edit"]:
+        p = os.path.join(work_dir, d)
+        if os.path.exists(p):
+            print(f"[DIR ] Removing: {p}")
+            force_rmtree(p)
+
+    # 3. output_files 保留 .sof / .jic
+    out_dir = os.path.join(work_dir, "output_files")
+    if os.path.isdir(out_dir):
+        file_cnt = 0
+        dir_cnt = 0
+
+        for root, dirs, files in os.walk(out_dir, topdown=False):
+            for f in files:
+                if os.path.splitext(f)[1].lower() in [".sof", ".jic"]:
+                    continue
+                fp = os.path.join(root, f)
+                if force_remove(fp):
+                    file_cnt += 1
+
+            for d in dirs:
+                dp = os.path.join(root, d)
+                try:
+                    if not os.listdir(dp):
+                        os.rmdir(dp)
+                        dir_cnt += 1
+                except:
+                    pass
+
+        print(f"[DIR ] Cleaned output_files (keep sof/jic): {out_dir} (files removed: {file_cnt}, dirs removed: {dir_cnt})")
+    else:
+        print(f"[DIR ] Not found: {out_dir}")
+
 # ===== 执行 =====
 if proj_type == "vivado":
     clean_vivado()
-else:
+elif proj_type == "gowin":
     clean_gowin()
+else:
+    clean_quartus()
 
 print("\nCleanup done.")
 
