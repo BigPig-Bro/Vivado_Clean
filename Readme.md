@@ -1,0 +1,3 @@
+Vivado版本说明见[【技术 Xilinx-4】Vivado工程清理工具 · 大猪蹄子的个人博客](https://bigpig.ongridea.com/3rgh21)
+
+Gowin版本说明见[【技术 Gowin-2】Gowin工程清理工具 · 大猪蹄子的个人博客](https://bigpig.ongridea.com/eyfv9k)
